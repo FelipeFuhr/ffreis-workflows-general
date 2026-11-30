@@ -122,12 +122,78 @@ jobs:
           go-version: ${{ inputs.go-version }}
           check-latest: true
 
+      # CodeQL sizes itself from the SYSTEM, not from its cgroup. Its own
+      # init action says so: extractors "will use most of the memory
+      # available in the system" and "all the hardware threads available in
+      # the system". On this fleet's self-hosted runners that system is the
+      # NODE (16 threads, ~8-10GiB allocatable), while the pod it actually
+      # runs in is 1 CPU / 1536Mi. So CodeQL plans for roughly ten times the
+      # memory and sixteen times the parallelism it is allowed to use.
+      #
+      # That is the single largest source of JobBudgetExceeded on this fleet:
+      # `codeql / CodeQL` was 19 of 66 firing series over 30 days (29%), with
+      # observed pod peaks of 3105-3926MiB against a 1536Mi tier.
+      #
+      # ci-budget reads the real ceiling from cgroup v2 `memory.max` and
+      # hands back a worker count and usable MiB that fit it. `ram` on `init`
+      # also governs `analyze` (the action documents this), so one pair of
+      # inputs covers both halves.
+      #
+      # per-worker-mib 2048 is CodeQL's own documented rule of thumb of ~2GB
+      # per extractor thread, NOT the action's 2500 default (which was
+      # measured for an aws-sdk-heavy cargo-mutants worker). reserve-mib 512
+      # rather than 768 because this job runs no test harness -- the reserve
+      # here is the runner agent, the shell and the CodeQL CLI itself.
+      #
+      # What this actually yields, computed against ci_budget.plan_workers
+      # with the values below (not estimated):
+      #
+      #   tier    pod            ram     threads  fits   shortfall
+      #   light   1536Mi/1cpu    1024MiB    1     FALSE  1024MiB
+      #   heavy   3072Mi/2cpu    2560MiB    1     true   -
+      #   large   5120Mi/2cpu    4608MiB    1     true   -
+      #   xl      8192Mi/4cpu    7680MiB    2     true   -
+      #
+      # The thread collapse is the bigger half of the win: 16 -> 1 on this
+      # node, and CodeQL's peak scales with extractor threads.
+      #
+      # `fits: false` on light is expected and DELIBERATELY not fatal -- the
+      # step emits a ::warning:: naming the 1024MiB shortfall, which is the
+      # evidence for giving this gate an explicit `runner:` instead of a
+      # guess. Measure first, then route. Nothing here reaches a consumer
+      # until that consumer re-pins its `workflows_general_sha`, so this
+      # merge is itself staged rather than a flag day.
+      - name: Plan the CodeQL memory budget from the cgroup
+        id: budget
+        uses: ffreis-org/ffreis-workflows-general/.github/actions/ci-budget@2d9a75d86fa598abb1af07f5ca5bba9e4665f3c2 # v2.2.0
+        with:
+          mode: plan
+          per-worker-mib: '2048'
+          reserve-mib: '512'
+          max-workers: '4'
+
+      - name: Capture the OOM baseline
+        id: oom-baseline
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Read BEFORE the work so the report step can tell "this job was
+          # OOM-killed" from "this pod had already been killed earlier" -- on
+          # a persistent runner the cgroup counter is not zero at job start.
+          kills=0
+          if [ -r /sys/fs/cgroup/memory.events ]; then
+            kills="$(awk '$1 == "oom_kill" { print $2 }' /sys/fs/cgroup/memory.events)"
+          fi
+          echo "kills=${kills:-0}" >> "$GITHUB_OUTPUT"
+
       - name: CodeQL init (default queries)
         if: inputs.query-suite == ''
         uses: github/codeql-action/init@7211b7c8077ea37d8641b6271f6a365a22a5fbfa # v4.36.0
         with:
           languages: ${{ steps.vars.outputs.languages }}
           source-root: ${{ steps.vars.outputs.source_root }}
+          ram: ${{ steps.budget.outputs.usable-mib }}
+          threads: ${{ steps.budget.outputs.workers }}
 
       - name: CodeQL init (custom queries)
         if: inputs.query-suite != ''
@@ -136,6 +202,8 @@ jobs:
           languages: ${{ steps.vars.outputs.languages }}
           source-root: ${{ steps.vars.outputs.source_root }}
           queries: ${{ steps.vars.outputs.query_suite }}
+          ram: ${{ steps.budget.outputs.usable-mib }}
+          threads: ${{ steps.budget.outputs.workers }}
 
       - name: Autobuild
         if: inputs.build-command == '' && steps.vars.outputs.languages != 'actions'
@@ -154,3 +222,21 @@ jobs:
         with:
           category: "/language:${{ steps.vars.outputs.languages }}"
           upload: ${{ inputs.upload-sarif && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork == false) }}
+
+      # `if: always()` because the interesting case is the FAILED run. An
+      # OOM-killed CodeQL shows a null step conclusion and no logs, which
+      # reads as flaky infrastructure; this is what makes it attributable
+      # instead. The kernel's own `memory.peak` is exact, unlike the
+      # 20s-sampled pod metric job-arbiter has to work from.
+      #
+      # fail-on-oom stays FALSE here. This step is being introduced to
+      # measure, and flipping it would convert today's silent overruns into
+      # red checks across the fleet in one step -- the staged-rollout rule.
+      # Raise it per-repo once the routing follow-up has landed.
+      - name: Report the observed CodeQL peak and any OOM kill
+        if: always()
+        uses: ffreis-org/ffreis-workflows-general/.github/actions/ci-budget@2d9a75d86fa598abb1af07f5ca5bba9e4665f3c2 # v2.2.0
+        with:
+          mode: report
+          baseline-oom-kills: ${{ steps.oom-baseline.outputs.kills || '0' }}
+          fail-on-oom: 'false'
