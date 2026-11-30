@@ -100,7 +100,21 @@ jobs:
 
       - name: Run gitleaks
         env:
-          WORKING_DIRECTORY: ${{ inputs.working-directory }}
+          # scan-fix(ci:self-trigger-empty-runner): same defect as the
+          # `runs-on` fallback above and as GITLEAKS_VERSION two steps up,
+          # which already carries `|| '8.30.1'` -- this one input was
+          # missed. On a direct push/pull_request trigger (this library
+          # dogfooding on its own repo) `inputs.working-directory` is null,
+          # because `on.workflow_call`'s `default: .` applies ONLY to a
+          # workflow_call invocation. `cd ""` then fails with
+          # "cd: null directory" under `bash -e`, so the step exits 1
+          # BEFORE gitleaks runs -- a red secret-scan gate that never
+          # scanned anything, which is strictly worse than a finding.
+          #
+          # It stayed latent because the job's `if:` skips draft PRs and
+          # every PR in this fleet is opened as a draft; the first
+          # ready-for-review PR ran it and it failed immediately.
+          WORKING_DIRECTORY: ${{ inputs.working-directory || '.' }}
           CONFIG_PATH: ${{ inputs.config-path }}
           SCAN_HISTORY: ${{ inputs.scan-history }}
         run: |
