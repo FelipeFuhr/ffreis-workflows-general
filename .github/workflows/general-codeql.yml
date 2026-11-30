@@ -165,7 +165,7 @@ jobs:
       # merge is itself staged rather than a flag day.
       - name: Plan the CodeQL memory budget from the cgroup
         id: budget
-        uses: ffreis-org/ffreis-workflows-general/.github/actions/ci-budget@2d9a75d86fa598abb1af07f5ca5bba9e4665f3c2 # v2.2.0
+        uses: FelipeFuhr/ffreis-workflows-general/.github/actions/ci-budget@2d9a75d86fa598abb1af07f5ca5bba9e4665f3c2 # v2.2.0
         with:
           mode: plan
           per-worker-mib: '2048'
@@ -235,7 +235,7 @@ jobs:
       # Raise it per-repo once the routing follow-up has landed.
       - name: Report the observed CodeQL peak and any OOM kill
         if: always()
-        uses: ffreis-org/ffreis-workflows-general/.github/actions/ci-budget@2d9a75d86fa598abb1af07f5ca5bba9e4665f3c2 # v2.2.0
+        uses: FelipeFuhr/ffreis-workflows-general/.github/actions/ci-budget@2d9a75d86fa598abb1af07f5ca5bba9e4665f3c2 # v2.2.0
         with:
           mode: report
           baseline-oom-kills: ${{ steps.oom-baseline.outputs.kills || '0' }}
