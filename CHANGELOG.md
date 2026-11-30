@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.3.0](https://github.com/FelipeFuhr/ffreis-workflows-general/compare/v2.2.0...v2.3.0) (2026-11-30)
+
+
+### Features
+
+* **codeql:** size CodeQL from its cgroup, not from the node ([#184](https://github.com/FelipeFuhr/ffreis-workflows-general/issues/184)) ([2cb5159](https://github.com/FelipeFuhr/ffreis-workflows-general/commit/2cb51591f3153fe582fcd451f388bf279aba1438))
+
 ## [2.2.0](https://github.com/FelipeFuhr/ffreis-workflows-general/compare/v2.1.0...v2.2.0) (2026-11-05)
 
 
