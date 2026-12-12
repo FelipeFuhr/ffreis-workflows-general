@@ -20,6 +20,14 @@ on:
         description: "Go version file (go.mod by default)"
         type: string
         default: "go.mod"
+      goprivate:
+        description: >
+          Comma-separated GOPRIVATE glob pattern(s) for private cross-repo Go
+          dependencies (e.g. 'github.com/FelipeFuhr/*'). Empty (default) leaves
+          GOPRIVATE/git auth untouched — zero-impact for existing callers.
+        required: false
+        type: string
+        default: ""
 
       setup-python:
         description: "Set up Python toolchain"
@@ -102,6 +110,11 @@ on:
         type: string
         default: '["self-hosted","local"]'
 
+    secrets:
+      GIT_AUTH_TOKEN:
+        description: "Token for private cross-repo Go module access (used with goprivate)"
+        required: false
+
 permissions: {}
 
 jobs:
@@ -124,6 +137,27 @@ jobs:
           egress-policy: audit
 
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+
+      - name: Configure private Go module access
+        # `commands` is caller-supplied bash, so it can shell out to `go
+        # build`/`go run`/`go install` etc. against a module graph that
+        # resolves a private cross-repo dependency. Without this, that fails
+        # with `fatal: could not read Username for 'https://github.com'` --
+        # mirrors general-lefthook.yml's identical step (added for the same
+        # reason: ffreis-platform-configctl hitting ffreis-platform-ctlcore).
+        if: ${{ inputs.goprivate != '' }}
+        env:
+          GOPRIVATE_INPUT: ${{ inputs.goprivate }}
+          GIT_AUTH_TOKEN: ${{ secrets.GIT_AUTH_TOKEN }}
+        run: |
+          set -euo pipefail
+          {
+            echo "GOPRIVATE=${GOPRIVATE_INPUT}"
+            echo "GONOSUMCHECK=1"
+          } >> "$GITHUB_ENV"
+          if [ -n "$GIT_AUTH_TOKEN" ]; then
+            git config --global url."https://x-access-token:${GIT_AUTH_TOKEN}@github.com/".insteadOf "https://github.com/"
+          fi
 
       - name: Skip if globs empty
         id: skip
