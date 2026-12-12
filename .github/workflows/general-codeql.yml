@@ -27,6 +27,16 @@ on:
         required: false
         type: string
         default: ""
+      goprivate:
+        description: >
+          Comma-separated GOPRIVATE glob pattern(s) for private cross-repo Go
+          dependencies (e.g. 'github.com/FelipeFuhr/*'). Empty (default) leaves
+          GOPRIVATE/git auth untouched — zero-impact for existing callers.
+          Only takes effect for `languages: go`; autobuild and a manual
+          `build-command` both inherit it the same way via $GITHUB_ENV.
+        required: false
+        type: string
+        default: ""
       query-suite:
         description: Optional CodeQL query suite (e.g. security-extended)
         required: false
@@ -53,6 +63,11 @@ on:
         required: false
         type: string
         default: '["self-hosted","local"]'
+
+    secrets:
+      GIT_AUTH_TOKEN:
+        description: "Token for private cross-repo Go module access (used with goprivate)"
+        required: false
 
 concurrency:
   # Distinct group (literal "codeql" infix) so this never matches a caller's
@@ -88,6 +103,26 @@ jobs:
 
       - name: Checkout
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+
+      - name: Configure private Go module access
+        # Go's autobuild (and a manual build-command) runs `go build`, which
+        # can resolve a private cross-repo dependency. Without this, that
+        # fails with `fatal: could not read Username for 'https://github.com'`
+        # -- mirrors general-run-commands.yml's and general-lefthook.yml's
+        # identical step in this same repo.
+        if: ${{ inputs.goprivate != '' }}
+        env:
+          GOPRIVATE_INPUT: ${{ inputs.goprivate }}
+          GIT_AUTH_TOKEN: ${{ secrets.GIT_AUTH_TOKEN }}
+        run: |
+          set -euo pipefail
+          {
+            echo "GOPRIVATE=${GOPRIVATE_INPUT}"
+            echo "GONOSUMCHECK=1"
+          } >> "$GITHUB_ENV"
+          if [ -n "$GIT_AUTH_TOKEN" ]; then
+            git config --global url."https://x-access-token:${GIT_AUTH_TOKEN}@github.com/".insteadOf "https://github.com/"
+          fi
 
       - name: Resolve CodeQL settings
         id: vars
