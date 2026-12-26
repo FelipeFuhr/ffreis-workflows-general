@@ -132,6 +132,20 @@ jobs:
           severity: HIGH,CRITICAL
           format: sarif
           output: trivy.sarif
+        env:
+          # trivy-action defaults its DB cache to $GITHUB_WORKSPACE/.cache/trivy.
+          # On the self-hosted fleet that path lives inside the runner pod's
+          # `work` EmptyDir, which is SHARED across every job the pod ever runs
+          # and is never pruned between them -- so each scanned repo leaves its
+          # vulnerability DB behind permanently. Measured on a live light-tier
+          # runner: 1.9G in one repo's .cache/trivy, 2.3G of a 4Gi sizeLimit
+          # total. Crossing the limit gets the POD evicted mid-job (exit 137),
+          # killing whatever unrelated job it was running and requeueing it --
+          # a loop that cycled five runners in an hour and starved the queue.
+          # RUNNER_TEMP is inside the same volume but the runner empties it per
+          # job (96K observed against that same 2.3G), so the DB is still cached
+          # for the life of this job and cannot accumulate across jobs.
+          TRIVY_CACHE_DIR: ${{ runner.temp }}/trivy-cache
 
       - name: Validate Trivy SARIF
         shell: bash
@@ -448,3 +462,14 @@ jobs:
             [[ "${GRYPE_EXIT:-0}" -eq 2 ]] && { echo "::error::Grype found ${GRYPE_FINDINGS:-?} vulnerability finding(s) at/above ${SEVERITY}."; fail=1; }
           fi
           exit "$fail"
+
+      - name: Free the Trivy DB cache
+        # Belt-and-braces alongside TRIVY_CACHE_DIR on the Trivy step:
+        # RUNNER_TEMP is only emptied when the NEXT job starts, so without this
+        # the DB still occupies the shared `work` EmptyDir in the gap between
+        # jobs -- precisely when a concurrent job on the same pod trips the
+        # sizeLimit and gets the pod evicted. `always()` because a failed or
+        # cancelled scan leaves exactly the same bytes behind.
+        if: always()
+        shell: bash
+        run: rm -rf "${RUNNER_TEMP}/trivy-cache"
