@@ -174,6 +174,13 @@ jobs:
         env:
           SCAN_PATH: ${{ inputs.working-directory }}
           SEVERITY: ${{ inputs.severity }}
+          # Same fix as "Run Trivy (filesystem)" above, for the same reason:
+          # grype's DB (one ~3.1 GiB SQLite file, AGENTS.md rule 11) defaults to
+          # $HOME/.cache/grype/db, which lives in the shared, never-pruned
+          # `work` EmptyDir and accumulates across every job on the pod until
+          # kubelet evicts it. grype_db_dir() below already honours this
+          # variable. See "Free the Grype DB cache" at the end of this job.
+          GRYPE_DB_CACHE_DIR: ${{ runner.temp }}/grype-db-cache
         shell: bash
         run: |
           set -uo pipefail
@@ -473,3 +480,9 @@ jobs:
         if: always()
         shell: bash
         run: rm -rf "${RUNNER_TEMP}/trivy-cache"
+
+      - name: Free the Grype DB cache
+        # Same reasoning as "Free the Trivy DB cache" above, for GRYPE_DB_CACHE_DIR.
+        if: always()
+        shell: bash
+        run: rm -rf "${RUNNER_TEMP}/grype-db-cache"
