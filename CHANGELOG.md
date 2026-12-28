@@ -1,5 +1,19 @@
 # Changelog
 
+## [2.3.0](https://github.com/FelipeFuhr/ffreis-workflows-general/compare/v2.2.0...v2.3.0) (2026-12-28)
+
+
+### Features
+
+* **ci:** add goprivate support to run-commands and codeql ([#186](https://github.com/FelipeFuhr/ffreis-workflows-general/issues/186)) ([4f6fc5e](https://github.com/FelipeFuhr/ffreis-workflows-general/commit/4f6fc5e6d4438bbef3e46dd30adb146879e0d2d3))
+* **codeql:** size CodeQL from its cgroup, not from the node ([#184](https://github.com/FelipeFuhr/ffreis-workflows-general/issues/184)) ([2cb5159](https://github.com/FelipeFuhr/ffreis-workflows-general/commit/2cb51591f3153fe582fcd451f388bf279aba1438))
+
+
+### Bug Fixes
+
+* **ci:** keep Grype's DB cache out of the shared runner workspace ([#189](https://github.com/FelipeFuhr/ffreis-workflows-general/issues/189)) ([533fa6c](https://github.com/FelipeFuhr/ffreis-workflows-general/commit/533fa6c8bc0c57770baa34e9d4da78397ab0be0d))
+* **ci:** keep Trivy's DB cache out of the shared runner workspace ([#187](https://github.com/FelipeFuhr/ffreis-workflows-general/issues/187)) ([968d3a5](https://github.com/FelipeFuhr/ffreis-workflows-general/commit/968d3a505b506cb19e045e39a13ae71c564997a6))
+
 ## [2.2.0](https://github.com/FelipeFuhr/ffreis-workflows-general/compare/v2.1.0...v2.2.0) (2026-11-05)
 
 
