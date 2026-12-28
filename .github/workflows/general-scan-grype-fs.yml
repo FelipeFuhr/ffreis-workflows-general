@@ -77,6 +77,19 @@ jobs:
           SCAN_PATH: ${{ inputs.path }}
           SEVERITY: ${{ inputs.severity }}
           FAIL_ON_VULN: ${{ inputs.fail-on-vuln }}
+          # grype defaults its vulnerability DB to $HOME/.cache/grype/db (see
+          # grype_db_dir() below), which on the self-hosted fleet lives inside
+          # the runner pod's `work` EmptyDir -- SHARED across every job the pod
+          # ever runs and never pruned between them. The DB is one ~3.1 GiB
+          # SQLite file (AGENTS.md rule 11), so it accumulates exactly like the
+          # Trivy cache did (see "Free the Trivy DB cache" in
+          # general-security-fs.yml and the fix history in general-scan-trivy-fs.yml)
+          # until the pod's sizeLimit is crossed and kubelet evicts it mid-job,
+          # killing whatever unrelated job it was running. RUNNER_TEMP is
+          # inside the same volume but the runner empties it per job, so the DB
+          # is still cached for the life of this run and cannot accumulate
+          # across jobs. grype_db_dir() already honours this exact variable.
+          GRYPE_DB_CACHE_DIR: ${{ runner.temp }}/grype-db-cache
         shell: bash
         run: |
           set -uo pipefail
@@ -274,3 +287,14 @@ jobs:
         with:
           sarif_file: grype.sarif
           category: grype-fs
+
+      - name: Free the Grype DB cache
+        # Belt-and-braces alongside GRYPE_DB_CACHE_DIR on the Grype step:
+        # RUNNER_TEMP is only emptied when the NEXT job starts, so without this
+        # the DB still occupies the shared `work` EmptyDir in the gap between
+        # jobs -- precisely when a concurrent job on the same pod trips the
+        # sizeLimit and gets the pod evicted. `always()` because a failed or
+        # cancelled scan leaves exactly the same bytes behind.
+        if: always()
+        shell: bash
+        run: rm -rf "${RUNNER_TEMP}/grype-db-cache"
